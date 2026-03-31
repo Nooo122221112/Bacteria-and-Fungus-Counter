@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <title>AI Bacteria and Fungus Counter</title>
+    <style>
+        body { background-color: #010820; font-family: 'Segoe UI', sans-serif; max-width: 1000px; margin: 20px auto; color: #f4f4f9; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .card { background: #010820; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); width: 100%; max-width: 800px; }
+        h2, h3, .status { text-align: center; }
+        input[type="file"], .btn { display: block; margin: 10px auto; }
+        canvas { max-width: 100%; height: auto; border-radius: 4px; margin: 10px auto; display: block; }
+        .slider-container { background: #000000; padding: 15px; border-radius: 12px; margin: 20px auto; text-align: center; }
+        .image-block { border-bottom: 1px solid #ddd; padding: 20px 0; text-align: center; }
+        .btn { background: #043a66; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; }
+        .btn:disabled { background: #cccccc; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>AI-Supported Bacteria and Fungus Counter</h2>
+    
+    <input type="file" class="btn"id="imageInput" accept="image/*" multiple>
+    <p></p>
+    <button class="btn" id="predictBtn" onclick="predict()">Detect & Count</button>
+
+    <div class="slider-container">
+        <label>Confidence Threshold: <strong><span id="confValue">0.7</span></strong></label>
+
+        
+        <input type="range" id="confSlider" min="0.1" max="1" step="0.01" value="0.7" style="width: 100%;">
+    </div>
+
+    <button class="btn" id="reset_btn" onclick="reset()">Reset</button>
+    <p></p>
+    <div class="status" id="status">Ready</div>
+    <h3 id="globalCounter">Total: 0 Objects</h3>
+    <div id="results"></div>
+</div>
+
+<script>
+const URL_API = "https://predict-69cbc2cdbee31b59ec75-dproatj77a-ey.a.run.app/predict";
+const API_KEY = "ul_7cb06bcad825498f970c7a6d1fd8087ee725e736";
+
+let storedData = [];
+
+document.getElementById("confSlider").addEventListener("input", (e) => {
+    document.getElementById("confValue").innerText = e.target.value;
+    render();
+});
+
+async function predict() {
+    const files = document.getElementById('imageInput').files;
+    if (!files.length) return alert("Choose images first!");
+
+    const btn = document.getElementById("predictBtn");
+    btn.disabled = true;
+    document.getElementById("status").innerText = "Inference running...";
+
+    storedData = [];
+    const promises = Array.from(files).map(async (file) => {
+        try {
+            const formData = new FormData();
+            formData.append("file", file);
+            formData.append("conf", "0.1"); // Niedriger Wert für flexiblen Slider-Filter
+
+            const response = await fetch(URL_API, {
+                method: "POST",
+                headers: { "Authorization": `Bearer ${API_KEY}` },
+                body: formData
+            });
+
+            const data = await response.json();
+            const img = await loadImage(file);
+            
+            storedData.push({
+                img,
+                fileName: file.name,
+                detections: data.images?.[0]?.results || []
+            });
+        } catch (err) {
+            console.error("Fehler bei", file.name, err);
+        }
+    });
+
+    await Promise.all(promises);
+    document.getElementById("status").innerText = "Abgeschlossen.";
+    btn.disabled = false;
+    render();
+}
+
+function loadImage(file) {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.src = window.URL.createObjectURL(file);
+        img.onload = () => resolve(img);
+    });
+}
+
+function render() {
+    const resultsDiv = document.getElementById("results");
+    const threshold = parseFloat(document.getElementById("confSlider").value);
+    resultsDiv.innerHTML = "";
+    let totalCount = 0;
+
+    storedData.forEach(entry => {
+        const container = document.createElement("div");
+        container.className = "image-block";
+        
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        canvas.width = entry.img.width;
+        canvas.height = entry.img.height;
+        ctx.drawImage(entry.img, 0, 0);
+
+        let imgCount = 0;
+        entry.detections.forEach(det => {
+            if (det.confidence < threshold) return;
+            
+            imgCount++;
+            totalCount++;
+            const { x1, y1, x2, y2 } = det.box;
+
+            // Box zeichnen
+            ctx.strokeStyle = "#00FF00";
+            ctx.lineWidth = Math.max(1, canvas.width / 500);
+            ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+        });
+
+        container.innerHTML = `<strong>${entry.fileName}</strong>: ${imgCount} Treffer`;
+        container.appendChild(canvas);
+        resultsDiv.appendChild(container);
+    });
+
+    document.getElementById("globalCounter").innerText = `Gesamt: ${totalCount} Objekte`;
+}
+function reset() {
+    storedData = [];
+    document.getElementById("results").innerHTML = "";
+    document.getElementById("globalCounter").innerText = "Gesamt: 0 Objekte";
+    document.getElementById("status").innerText = "Ready";
+}
+</script>
+</body>
+</html>
